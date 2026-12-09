@@ -5,14 +5,21 @@ const soles = (n) => "S/ " + Math.round(n).toLocaleString("es-PE");
 // Escribe una cantidad con su palabra en singular o plural.
 const plural = (n, uno, varios) => `${n.toLocaleString("es-PE")} ${n === 1 ? uno : varios}`;
 // Corta los textos largos y agrega puntos suspensivos.
-const recortar =(t, max) => (t.length > max ? t.slice(0, max - 1) + "…" : t);
+const recortar = (t, max) => (t.length > max ? t.slice(0, max - 1) + "…" : t);
 
-const cy = cytoscape({
-  container: $("grafo"),
-  minZoom: 0.01,
-  maxZoom: 5,
-  wheelSensitivity: 0.35,
-  style: [
+const PALETAS = {
+  2023: { muni: "#3fb950", prov: "#56d364", linea: "#2b5236" },
+  2024: { muni: "#a371f7", prov: "#bc8cff", linea: "#4b3a70" },
+  2025: { muni: "#58a6ff", prov: "#79c0ff", linea: "#3b5878" },
+  2026: { muni: "#d29922", prov: "#e3b341", linea: "#6b5320" },
+};
+
+let pedido = 0;
+let elegido = null;
+
+// Arma el estilo de Cytoscape con los colores de un año.
+function estilo(colores) {
+  return [
     {
       selector: "node",
       style: {
@@ -23,21 +30,41 @@ const cy = cytoscape({
         "min-zoomed-font-size": 11,
       },
     },
-    { selector: "node[tipo='municipalidad']", style: { "background-color": "#58a6ff", "font-size": 18, "font-weight": "bold", "min-zoomed-font-size": 8, "z-index": 2 } },
-    { selector: "node[tipo='proveedor']", style: { "background-color": "#0d1117", "border-width": 2, "border-color": "#79c0ff" } },
-    { selector: "edge", style: { width: "data(grosor)", "line-color": "#3b5878", "curve-style": "haystack" } },
+    { selector: "node[tipo='municipalidad']", style: { "background-color": colores.muni, "font-size": 18, "font-weight": "bold", "min-zoomed-font-size": 8, "z-index": 2 } },
+    { selector: "node[tipo='proveedor']", style: { "background-color": "#0d1117", "border-width": 2, "border-color": colores.prov } },
+    { selector: "edge", style: { width: "data(grosor)", "line-color": colores.linea, "curve-style": "haystack" } },
     { selector: "node.columna", style: { "text-wrap": "none", "text-valign": "center", "text-margin-y": 0, "font-size": "data(letraCol)", width: "data(tamCol)", height: "data(tamCol)" } },
     { selector: "node.columna[tipo='municipalidad']", style: { "text-halign": "left", "text-margin-x": -10 } },
     { selector: "node.columna[tipo='proveedor']", style: { "text-halign": "right", "text-margin-x": 6 } },
     { selector: "edge.columna", style: { width: "data(grosorCol)" } },
     { selector: ".apagado", style: { opacity: 0.12 } },
     { selector: "node.activo", style: { "min-zoomed-font-size": 0 } },
-    { selector: "edge.activo", style: { "line-color": "#79c0ff" } },
-  ],
-});
+    { selector: "edge.activo", style: { "line-color": colores.prov } },
+  ];
+}
+
+// Prepara la sección de un año: su grafo, sus colores y sus botones de zoom.
+function crearGrafico(seccion) {
+  const anio = Number(seccion.dataset.anio);
+  const colores = PALETAS[anio] ?? PALETAS[2025];
+  seccion.style.setProperty("--color", colores.muni);
+  const cy = cytoscape({
+    container: seccion.querySelector(".grafo"),
+    minZoom: 0.01,
+    maxZoom: 5,
+    wheelSensitivity: 0.35,
+    style: estilo(colores),
+  });
+  cy.on("tap", "node", ({ target }) => elegir(target.id()));
+  cy.on("tap", (e) => { if (e.target === cy) limpiarSeleccion(); });
+  seccion.querySelector(".acercar").onclick = () => zoom(cy, 1.4);
+  seccion.querySelector(".alejar").onclick = () => zoom(cy, 1 / 1.4);
+  seccion.querySelector(".ajustar").onclick = () => cy.fit(undefined, 30);
+  return { anio, cy, colores, estado: seccion.querySelector(".estado") };
+}
 
 // Ubica los nodos como red, o en círculo si hay una sola municipalidad.
-function vistaRed() {
+function vistaRed(cy) {
   const munis = cy.nodes("[tipo='municipalidad']");
   if (munis.length === 1) {
     return { name: "concentric", concentric: (n) => (n.same(munis[0]) ? 2 : 1), levelWidth: () => 1, minNodeSpacing: 14, animate: false };
@@ -46,7 +73,7 @@ function vistaRed() {
 }
 
 // Ubica las municipalidades a la izquierda y los proveedores a la derecha.
-function vistaColumnas() {
+function vistaColumnas(cy) {
   const munis = cy.nodes("[tipo='municipalidad']").sort((a, b) => b.data("monto") - a.data("monto"));
   const orden = new Map(munis.map((n, i) => [n.id(), i]));
   const altura = (n) => {
@@ -67,13 +94,13 @@ function vistaColumnas() {
   return { name: "preset", positions: posiciones };
 }
 
-// Aplica la vista elegida y ajusta el grafo a la pantalla.
-function ordenar() {
+// Aplica la vista elegida a un grafo y lo ajusta a su sección.
+function ordenar({ cy }) {
   if (cy.nodes().empty()) return;
   const columnas = $("vista").value === "columnas";
-  const layout = columnas ? vistaColumnas() : vistaRed();
+  const layout = columnas ? vistaColumnas(cy) : vistaRed(cy);
   cy.elements().toggleClass("columna", columnas);
-  cy.layout({ ...layout, fit: true, padding: 50 }).run();
+  cy.layout({ ...layout, fit: true, padding: 30 }).run();
 }
 
 // Pide datos al servidor y avisa si hay un error.
@@ -83,46 +110,50 @@ async function pedir(url) {
   return respuesta.json();
 }
 
-// Calcula el tamaño de los nodos, sus etiquetas y el grosor de las líneas.
-function preparar({ nodes, edges }) {
-  const mayor = Math.max(1, ...nodes.map((n) => n.data.monto));
-  for (const { data } of nodes) {
+// Calcula tamaños, etiquetas y grosores con la misma escala para todos los años.
+function preparar(anios) {
+  const nodos = anios.flatMap((a) => a.nodes);
+  const mayor = nodos.reduce((m, n) => Math.max(m, n.data.monto), 1);
+  for (const { data } of nodos) {
     data.tam = 14 + 46 * Math.sqrt(data.monto / mayor);
     data.etiqueta = data.ruc ? `${recortar(data.nombre, 28)}\n${data.ruc}` : data.nombre;
   }
-  for (const { data } of edges) data.grosor = Math.min(1 + (data.procesos - 1) * 0.8, 10);
-  return { nodes, edges };
+  for (const { data } of anios.flatMap((a) => a.edges)) data.grosor = Math.min(1 + (data.procesos - 1) * 0.8, 10);
+  return anios;
 }
 
-let pedido = 0;
+// Dibuja el grafo de un año y escribe cuántos nodos y conexiones tiene.
+function dibujar(g, datos) {
+  g.cy.elements().remove();
+  g.cy.add({ nodes: datos?.nodes ?? [], edges: datos?.edges ?? [] });
+  ordenar(g);
+  const munis = g.cy.nodes("[tipo='municipalidad']").length;
+  g.estado.textContent = munis
+    ? [
+        plural(munis, "municipalidad", "municipalidades"),
+        plural(g.cy.nodes().length - munis, "proveedor", "proveedores"),
+        plural(g.cy.edges().length, "conexión", "conexiones"),
+      ].join(" · ")
+    : "Sin conexiones con este filtro.";
+}
 
-// Pide el grafo según los filtros y lo dibuja.
-async function cargarGrafo() {
+// Pide los grafos de todos los años según los filtros y los dibuja.
+async function cargarGrafos() {
   const actual = ++pedido;
   const departamento = $("departamento").value;
   const municipalidad = $("municipalidad").value;
   const lugar = municipalidad ? $("municipalidad").selectedOptions[0].text : departamento;
   const filtros = { departamento, municipalidad, minimo: $("minimo").value };
-  $("estado").textContent = "Dibujando…";
+  $("resumen").textContent = "Dibujando…";
   try {
-    const datos = preparar(await pedir("/api/grafo?" + new URLSearchParams(filtros)));
+    const anios = preparar(await pedir("/api/grafo?" + new URLSearchParams(filtros)));
     if (actual !== pedido) return;
-    cy.elements().remove();
-    cy.add(datos);
-    ordenar();
-    const munis = cy.nodes("[tipo='municipalidad']").length;
-    if (municipalidad && munis) elegir(cy.nodes("[tipo='municipalidad']")[0]);
-    else $("panel").replaceChildren(elemento("p", munis ? "Haz clic en un círculo para ver sus contratos." : "", "ayuda"));
-    $("estado").textContent = cy.nodes().empty()
-      ? `${lugar}: no hay conexiones con ese filtro. Prueba con menos procesos ganados.`
-      : [
-          lugar,
-          plural(munis, "municipalidad", "municipalidades"),
-          plural(cy.nodes().length - munis, "proveedor", "proveedores"),
-          plural(cy.edges().length, "conexión", "conexiones"),
-        ].join(" · ");
+    for (const g of graficos) dibujar(g, anios.find((a) => a.anio === g.anio));
+    $("resumen").textContent = `${lugar} · procesos ganados por año: ${$("minimo").selectedOptions[0].text}`;
+    if (municipalidad) elegir(`m${municipalidad}`);
+    else $("panel").replaceChildren(elemento("p", "Haz clic en un círculo para seguirlo en todos los años.", "ayuda"));
   } catch (error) {
-    if (actual === pedido) $("estado").textContent = `No se pudo cargar el grafo. ${error.message}`;
+    if (actual === pedido) $("resumen").textContent = `No se pudo cargar el grafo. ${error.message}`;
   }
 }
 
@@ -135,7 +166,7 @@ async function cambiarDepartamento() {
     if (departamento !== $("departamento").value) return;
     $("municipalidad").replaceChildren(new Option("Todas", ""), ...lista.map((m) => new Option(m.nombre, m.codigo)));
   } catch (error) {
-    $("estado").textContent = `No se pudo cargar la lista de municipalidades. ${error.message}`;
+    $("resumen").textContent = `No se pudo cargar la lista de municipalidades. ${error.message}`;
   }
 }
 
@@ -147,10 +178,22 @@ function elemento(etiqueta, texto, clase = "") {
   return e;
 }
 
-// Llena la barra derecha con los datos del nodo elegido.
-async function mostrarDetalle(nodo) {
-  const d = await pedir(`/api/nodo/${encodeURIComponent(nodo.id())}`);
-  if (nodo.removed() || !nodo.hasClass("elegido")) return;
+// Muestra un dato por año, cada uno con el color de su año.
+function fichas(valores, formato) {
+  const caja = elemento("span", "", "fichas");
+  for (const { anio, colores } of graficos) {
+    const valor = valores[anio] ?? 0;
+    const ficha = elemento("span", `${anio}: ${valor ? formato(valor) : "–"}`, valor ? "ficha" : "ficha cero");
+    ficha.style.setProperty("--color", colores.prov);
+    caja.append(ficha);
+  }
+  return caja;
+}
+
+// Llena la barra derecha con los datos del nodo elegido en todos los años.
+async function mostrarDetalle(id) {
+  const d = await pedir(`/api/nodo/${encodeURIComponent(id)}`);
+  if (id !== elegido) return;
   const esMuni = d.tipo === "Municipalidad";
   const cantidad = esMuni
     ? plural(d.conexiones.length, "proveedor", "proveedores")
@@ -162,6 +205,7 @@ async function mostrarDetalle(nodo) {
     li.append(
       elemento("small", c.detalle),
       elemento("small", `${soles(c.monto)} · ${plural(c.procesos, "proceso", "procesos")}${consorcio}`, "monto"),
+      fichas(c.porAnio, String),
     );
     lista.append(li);
   }
@@ -170,38 +214,37 @@ async function mostrarDetalle(nodo) {
     elemento("h2", d.nombre),
     elemento("p", d.codigo, "ayuda"),
     elemento("p", `${soles(d.monto)} · ${cantidad}`, "monto"),
-    elemento("small", "Incluye todo 2025, sin los filtros de la pantalla."),
+    fichas(d.montoPorAnio, soles),
+    elemento("small", "Suma todos los años, sin los filtros de la pantalla. Debajo de cada nombre: procesos ganados por año."),
     lista,
   );
   $("panel").scrollTop = 0;
 }
 
-// Quita el resaltado de todo el grafo.
+// Resalta el mismo nodo en todos los años y muestra su detalle.
+function elegir(id) {
+  elegido = id;
+  for (const { cy } of graficos) {
+    cy.elements().removeClass("apagado activo");
+    const cercanos = cy.getElementById(id).closedNeighborhood();
+    cy.elements().not(cercanos).addClass("apagado");
+    cercanos.addClass("activo");
+  }
+  mostrarDetalle(id).catch((e) => $("panel").replaceChildren(elemento("p", `No se pudo cargar el detalle. ${e.message}`)));
+}
+
+// Quita el resaltado de todos los años.
 function limpiarSeleccion() {
-  cy.elements().removeClass("apagado activo elegido");
+  elegido = null;
+  for (const { cy } of graficos) cy.elements().removeClass("apagado activo");
 }
 
-// Resalta un nodo con sus conexiones y muestra su detalle.
-function elegir(nodo) {
-  limpiarSeleccion();
-  const cercanos = nodo.closedNeighborhood();
-  cy.elements().not(cercanos).addClass("apagado");
-  cercanos.addClass("activo");
-  nodo.addClass("elegido");
-  mostrarDetalle(nodo).catch((e) => $("panel").replaceChildren(elemento("p", `No se pudo cargar el detalle. ${e.message}`)));
-}
+// Acerca o aleja un grafo desde el centro de su sección.
+const zoom = (cy, factor) => cy.zoom({ level: cy.zoom() * factor, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
 
-cy.on("tap", "node", ({ target }) => elegir(target));
-cy.on("tap", (e) => { if (e.target === cy) limpiarSeleccion(); });
-
-// Acerca o aleja desde el centro de la pantalla.
-const zoom = (factor) => cy.zoom({ level: cy.zoom() * factor, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
-$("acercar").onclick = () => zoom(1.4);
-$("alejar").onclick = () => zoom(1 / 1.4);
-$("ajustar").onclick = () => cy.fit(undefined, 50);
+const graficos = [...document.querySelectorAll(".anio")].map(crearGrafico);
 $("departamento").onchange = cambiarDepartamento;
-$("filtros").onsubmit = (e) => { e.preventDefault(); cargarGrafo(); };
-$("vista").onchange = ordenar;
+$("filtros").onsubmit = (e) => { e.preventDefault(); cargarGrafos(); };
+$("vista").onchange = () => graficos.forEach(ordenar);
 
-$("estado").textContent = "Elige los filtros y presiona Aplicar.";
 cambiarDepartamento();

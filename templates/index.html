@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Contrataciones municipales 2025</title>
+  <title>Contrataciones municipales {{ anios[0] }}-{{ anios[-1] }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
 </head>
 <body>
   <header>
-    <h1>Contrataciones municipales 2025</h1>
+    <h1>Contrataciones municipales {{ anios[0] }}-{{ anios[-1] }}</h1>
     <form id="filtros">
       <label>Departamento
         <select id="departamento">
@@ -38,19 +38,29 @@
 
   <main>
     <section id="lienzo">
-      <div id="grafo" role="img" aria-label="Grafo de municipalidades y proveedores"></div>
-      <p id="estado" role="status"></p>
-      <div id="zoom">
-        <button id="acercar" title="Acercar" aria-label="Acercar">+</button>
-        <button id="alejar" title="Alejar" aria-label="Alejar">−</button>
-        <button id="ajustar" title="Ver todo">Ver todo</button>
+      <div id="barra">
+        <p id="resumen" role="status">Elige los filtros y presiona Aplicar.</p>
+        <ul id="leyenda">
+          <li><span class="punto muni"></span>Municipalidad</li>
+          <li><span class="punto prov"></span>Proveedor</li>
+          <li>Tamaño: monto</li>
+          <li>Grosor: procesos ganados</li>
+        </ul>
       </div>
-      <ul id="leyenda">
-        <li><span class="punto muni"></span>Municipalidad</li>
-        <li><span class="punto prov"></span>Proveedor</li>
-        <li>Tamaño: monto dibujado</li>
-        <li>Grosor: procesos ganados</li>
-      </ul>
+      <div id="anios">
+        {% for anio in anios %}
+        <section class="anio" data-anio="{{ anio }}">
+          <div class="grafo" role="img" aria-label="Grafo del año {{ anio }}"></div>
+          <h2>{{ anio }}{% if anio >= anioActual %} <small>(año en curso)</small>{% endif %}</h2>
+          <p class="estado"></p>
+          <div class="zoom">
+            <button class="acercar" title="Acercar" aria-label="Acercar {{ anio }}">+</button>
+            <button class="alejar" title="Alejar" aria-label="Alejar {{ anio }}">−</button>
+            <button class="ajustar" title="Ver todo">Ver todo</button>
+          </div>
+        </section>
+        {% endfor %}
+      </div>
     </section>
     <aside id="panel"></aside>
   </main>

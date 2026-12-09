@@ -30,17 +30,25 @@ button:hover, select:hover { border-color: var(--celeste); }
 :focus-visible { outline: 2px solid var(--celeste); outline-offset: 1px; }
 
 main { flex: 1; min-height: 0; display: flex; }
-#lienzo { position: relative; flex: 1; min-width: 0; }
-#grafo { position: absolute; inset: 0; }
-#estado { position: absolute; top: 12px; left: 16px; margin: 0; color: var(--suave); pointer-events: none; }
-#zoom { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 6px; }
-#leyenda {
-  position: absolute; left: 16px; bottom: 16px; margin: 0; padding: 8px 12px; list-style: none;
-  font-size: 12px; color: var(--suave); pointer-events: none;
-  background: var(--panel); border: 1px solid var(--borde); border-radius: 6px;
+#lienzo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#barra {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px;
+  padding: 6px 16px; color: var(--suave); border-bottom: 1px solid var(--borde);
 }
-.punto { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; border: 2px solid var(--celeste-claro); }
-.punto.muni { background: var(--celeste); border-color: var(--celeste); }
+#resumen { margin: 0; color: var(--texto); }
+#leyenda { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.punto { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; border: 2px solid var(--suave); }
+.punto.muni { background: var(--suave); }
+
+#anios { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 1px; background: var(--borde); }
+.anio { position: relative; min-width: 0; min-height: 0; background: var(--fondo); border-top: 3px solid var(--color); }
+.anio .grafo { position: absolute; inset: 58px 0 0; z-index: 0; }
+.anio h2, .anio .estado { position: absolute; left: 12px; z-index: 1; margin: 0; pointer-events: none; text-shadow: 0 0 4px var(--fondo); }
+.anio h2 { top: 6px; font-size: 20px; color: var(--color); }
+.anio h2 small { font-size: 12px; font-weight: normal; color: var(--suave); }
+.anio .estado { top: 36px; font-size: 12px; color: var(--suave); }
+.anio .zoom { position: absolute; right: 8px; bottom: 8px; z-index: 1; display: flex; gap: 4px; }
+.anio .zoom button { padding: 2px 8px; font-size: 12px; }
 
 #panel { width: 320px; padding: 16px; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--borde); }
 #panel h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
@@ -50,8 +58,12 @@ main { flex: 1; min-height: 0; display: flex; }
 #panel small, .ayuda { display: block; color: var(--suave); }
 .tipo { color: var(--celeste); font-size: 12px; }
 .monto { font-variant-numeric: tabular-nums; }
+.fichas { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.ficha { padding: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color); border: 1px solid var(--color); border-radius: 10px; }
+.ficha.cero { color: var(--suave); border-color: var(--borde); }
 
 @media (max-width: 760px) {
   main { flex-direction: column; }
+  #anios { grid-template-columns: 1fr; grid-auto-rows: 320px; overflow-y: auto; }
   #panel { width: auto; max-height: 40%; border-left: 0; border-top: 1px solid var(--borde); }
 }
