@@ -4,6 +4,7 @@ import pandas as pd
 RAIZ = Path(__file__).parent
 CRUDOS = RAIZ / "data" / "raw"
 SALIDA = RAIZ / "data" / "processed" / "conexiones.csv"
+ANIOS = [2023, 2024, 2025, 2026]
 
 COLUMNAS = [
     "CODIGOENTIDAD", "ENTIDAD", "TIPOENTIDAD", "ENTIDAD_DEPARTAMENTO",
@@ -12,9 +13,10 @@ COLUMNAS = [
 ]
 
 
-def leerAdjudicaciones():
-    """Lee el Excel y deja solo las adjudicaciones de municipalidades en soles."""
-    df = pd.read_excel(CRUDOS / "ADJUDICACIONES2025_0.xlsx", usecols=COLUMNAS, dtype=str)
+def leerAdjudicaciones(anio):
+    """Lee el Excel de un año y deja solo las adjudicaciones de municipalidades en soles."""
+    archivo = CRUDOS / str(anio) / f"ADJUDICACIONES{anio}_0.xlsx"
+    df = pd.read_excel(archivo, usecols=COLUMNAS, dtype=str)
     df = df[
         (df["TIPOENTIDAD"] == "GOBIERNO LOCAL")
         & df["ENTIDAD"].str.startswith("MUNICIPALIDAD")
@@ -22,6 +24,13 @@ def leerAdjudicaciones():
     ].reset_index(drop=True)
     df["monto"] = pd.to_numeric(df["MONTO_ADJUDICADO_ITEM_SOLES"])
     return df
+
+
+def leerConsorcios(anio):
+    """Lee los miembros de cada consorcio de un año."""
+    archivo = CRUDOS / str(anio) / f"CONSORCIO{anio}_0.xlsx"
+    df = pd.read_excel(archivo, dtype=str, usecols=["RUC_CONSORCIO", "RUC_MIEMBRO", "MIEMBRO"])
+    return df.drop_duplicates(["RUC_CONSORCIO", "RUC_MIEMBRO"])
 
 
 def repartirConsorcios(adjudicaciones, consorcios):
@@ -52,23 +61,22 @@ def agruparConexiones(df):
 
 
 def main():
-    """Ejecuta los pasos en orden y guarda el resultado en conexiones.csv."""
-    print("Leyendo los Excel (puede tardar cerca de un minuto)...")
-    adjudicaciones = leerAdjudicaciones()
-    consorcios = pd.read_excel(
-        CRUDOS / "CONSORCIO2025_0.xlsx", dtype=str,
-        usecols=["RUC_CONSORCIO", "RUC_MIEMBRO", "MIEMBRO"],
-    ).drop_duplicates(["RUC_CONSORCIO", "RUC_MIEMBRO"])
-
-    conexiones = agruparConexiones(repartirConsorcios(adjudicaciones, consorcios))
+    """Procesa cada año y guarda todas las conexiones en conexiones.csv."""
+    print("Leyendo los Excel de cada año (puede tardar unos minutos)...")
+    partes = []
+    for anio in ANIOS:
+        conexiones = agruparConexiones(repartirConsorcios(leerAdjudicaciones(anio), leerConsorcios(anio)))
+        conexiones.insert(0, "anio", anio)
+        partes.append(conexiones)
+        print(
+            f"{anio}: {conexiones['codMuni'].nunique()} municipalidades, "
+            f"{conexiones['ruc'].nunique()} proveedores, {len(conexiones)} conexiones, "
+            f"S/ {conexiones['monto'].sum():,.0f}"
+        )
 
     SALIDA.parent.mkdir(parents=True, exist_ok=True)
-    conexiones.to_csv(SALIDA, index=False, encoding="utf-8")
-    print(
-        f"Listo: {conexiones['codMuni'].nunique()} municipalidades, "
-        f"{conexiones['ruc'].nunique()} proveedores, {len(conexiones)} conexiones, "
-        f"S/ {conexiones['monto'].sum():,.0f}"
-    )
+    pd.concat(partes).to_csv(SALIDA, index=False, encoding="utf-8")
+    print(f"Listo: guardado en {SALIDA}")
 
 
 if __name__ == "__main__":
