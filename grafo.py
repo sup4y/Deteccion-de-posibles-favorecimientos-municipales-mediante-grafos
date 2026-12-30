@@ -26,7 +26,7 @@ def construir(conexiones):
         muni, prov = f"m{c.codMuni}", f"e{c.ruc}"
         g.add_node(muni, bipartite=0, tipo="municipalidad", nombre=nombreCorto(c.municipalidad))
         g.add_node(prov, bipartite=1, tipo="proveedor", nombre=c.proveedor, ruc=c.ruc)
-        g.add_edge(muni, prov, monto=c.monto, procesos=c.procesos)
+        g.add_edge(muni, prov, monto=c.monto, procesos=c.procesos, alerta=bool(c.alerta))
     return g
 
 

@@ -6,7 +6,12 @@ const soles = (n) => "S/ " + Math.round(n).toLocaleString("es-PE");
 const plural = (n, uno, varios) => `${n.toLocaleString("es-PE")} ${n === 1 ? uno : varios}`;
 // Corta los textos largos y agrega puntos suspensivos.
 const recortar = (t, max) => (t.length > max ? t.slice(0, max - 1) + "…" : t);
+// Escribe un número con un decimal como máximo.
+const decimal = (n) => n.toLocaleString("es-PE", { maximumFractionDigits: 1 });
+// Escribe una probabilidad pequeña como "1 en N".
+const unoEn = (p) => (p * 1e6 < 1 ? "menos de 1 en un millón" : `1 en ${Math.round(1 / p).toLocaleString("es-PE")}`);
 
+const ROJO = "#f85149";
 const PALETAS = {
   2023: { muni: "#3fb950", prov: "#56d364", linea: "#2b5236" },
   2024: { muni: "#a371f7", prov: "#bc8cff", linea: "#4b3a70" },
@@ -16,6 +21,7 @@ const PALETAS = {
 
 let pedido = 0;
 let elegido = null;
+let alertasActuales = null;
 
 // Arma el estilo de Cytoscape con los colores de un año.
 function estilo(colores) {
@@ -40,6 +46,8 @@ function estilo(colores) {
     { selector: ".apagado", style: { opacity: 0.12 } },
     { selector: "node.activo", style: { "min-zoomed-font-size": 0 } },
     { selector: "edge.activo", style: { "line-color": colores.prov } },
+    { selector: "edge[?alerta]", style: { "line-color": ROJO, "z-index": 3 } },
+    { selector: "node.alerta[tipo='proveedor']", style: { "border-color": ROJO, "border-width": 3 } },
   ];
 }
 
@@ -126,6 +134,8 @@ function preparar(anios) {
 function dibujar(g, datos) {
   g.cy.elements().remove();
   g.cy.add({ nodes: datos?.nodes ?? [], edges: datos?.edges ?? [] });
+  const conAlerta = g.cy.edges("[?alerta]");
+  conAlerta.connectedNodes().addClass("alerta");
   ordenar(g);
   const munis = g.cy.nodes("[tipo='municipalidad']").length;
   g.estado.textContent = munis
@@ -133,6 +143,7 @@ function dibujar(g, datos) {
         plural(munis, "municipalidad", "municipalidades"),
         plural(g.cy.nodes().length - munis, "proveedor", "proveedores"),
         plural(g.cy.edges().length, "conexión", "conexiones"),
+        ...(conAlerta.length ? [plural(conAlerta.length, "alerta", "alertas")] : []),
       ].join(" · ")
     : "Sin conexiones con este filtro.";
 }
@@ -146,12 +157,17 @@ async function cargarGrafos() {
   const filtros = { departamento, municipalidad, minimo: $("minimo").value };
   $("resumen").textContent = "Dibujando…";
   try {
-    const anios = preparar(await pedir("/api/grafo?" + new URLSearchParams(filtros)));
+    const [grafos, alertas] = await Promise.all([
+      pedir("/api/grafo?" + new URLSearchParams(filtros)),
+      pedir("/api/alertas?" + new URLSearchParams({ departamento, municipalidad })),
+    ]);
     if (actual !== pedido) return;
+    const anios = preparar(grafos);
     for (const g of graficos) dibujar(g, anios.find((a) => a.anio === g.anio));
     $("resumen").textContent = `${lugar} · procesos ganados por año: ${$("minimo").selectedOptions[0].text}`;
+    alertasActuales = { ...alertas, lugar };
     if (municipalidad) elegir(`m${municipalidad}`);
-    else $("panel").replaceChildren(elemento("p", "Haz clic en un círculo para seguirlo en todos los años.", "ayuda"));
+    else mostrarAlertas();
   } catch (error) {
     if (actual === pedido) $("resumen").textContent = `No se pudo cargar el grafo. ${error.message}`;
   }
@@ -190,6 +206,51 @@ function fichas(valores, formato) {
   return caja;
 }
 
+// Resume en una línea por qué un par municipalidad–proveedor es una alerta.
+function textoAlerta(a) {
+  return `Ganó ${a.ganados} de ${plural(a.items, "ítem", "ítems")} (${a.itemsCompetencia} con competencia). ` +
+    `Por sorteo se esperaban ${decimal(a.esperado)}; según cómo gana en el resto de ${a.departamento}, ${decimal(a.esperadoAjustado)}. ` +
+    `Probabilidad por azar: ${unoEn(a.valorP)}.`;
+}
+
+// Llena la barra derecha con el ranking de alertas del filtro actual.
+function mostrarAlertas() {
+  const d = alertasActuales;
+  if (!d) return;
+  const lista = document.createElement("ul");
+  for (const a of d.lista) {
+    const contenido = [
+      elemento("strong", a.proveedor),
+      elemento("small", `${a.municipalidad} · RUC ${a.ruc}`),
+      elemento("small", textoAlerta(a), "alerta"),
+      elemento("small", "Ítems ganados por año:"),
+      fichas(a.porAnio, String),
+    ];
+    const li = document.createElement("li");
+    if (a.enRed) {
+      const boton = elemento("button", "", "botonAlerta");
+      boton.title = "Ver este proveedor en los grafos";
+      boton.append(...contenido);
+      boton.onclick = () => elegir(`e${a.ruc}`);
+      li.append(boton);
+    } else {
+      li.append(...contenido, elemento("small", "Es un consorcio: en los grafos aparece separado en sus miembros."));
+    }
+    lista.append(li);
+  }
+  $("panel").replaceChildren(
+    elemento("span", "Alertas estadísticas", "tipo"),
+    elemento("h2", d.lugar),
+    elemento("p", d.total ? plural(d.total, "posible caso", "posibles casos") : "Sin alertas en este filtro.", "monto"),
+    elemento("small", "Proveedores que ganan en una municipalidad más ítems de los que les tocarían por sorteo y más de lo que ganan en el resto de su departamento, sumando todos los años. Las líneas rojas los marcan en los grafos."),
+    elemento("small", "Son posibles casos para revisar, no pruebas.", "alerta"),
+    lista,
+    ...(d.total > d.lista.length ? [elemento("small", `Se muestran ${d.lista.length} de ${d.total}. Elige una municipalidad para ver solo las suyas.`)] : []),
+    elemento("small", `En todo el país se evaluaron ${d.evaluados.toLocaleString("es-PE")} pares con al menos 3 ítems con competencia; ${plural(d.alertasPais, "salió alerta", "salieron alerta")} después de la corrección de Benjamini-Hochberg al 5 %.`, "pie"),
+  );
+  $("panel").scrollTop = 0;
+}
+
 // Llena la barra derecha con los datos del nodo elegido en todos los años.
 async function mostrarDetalle(id) {
   const d = await pedir(`/api/nodo/${encodeURIComponent(id)}`);
@@ -198,14 +259,17 @@ async function mostrarDetalle(id) {
   const cantidad = esMuni
     ? plural(d.conexiones.length, "proveedor", "proveedores")
     : plural(d.conexiones.length, "municipalidad", "municipalidades");
+  const conexiones = [...d.conexiones].sort((a, b) => Boolean(b.alerta) - Boolean(a.alerta));
+  const alertas = conexiones.filter((c) => c.alerta).length;
   const lista = document.createElement("ul");
-  for (const c of d.conexiones) {
-    const li = elemento("li", c.nombre);
+  for (const c of conexiones) {
+    const li = elemento("li", c.nombre, c.alerta ? "conAlerta" : "");
     const consorcio = c.procesosConsorcio ? ` (${c.procesosConsorcio} en consorcio, monto estimado)` : "";
     li.append(
       elemento("small", c.detalle),
       elemento("small", `${soles(c.monto)} · ${plural(c.procesos, "proceso", "procesos")}${consorcio}`, "monto"),
       fichas(c.porAnio, String),
+      ...(c.alerta ? [elemento("small", `Alerta: ${textoAlerta(c.alerta)}`, "alerta")] : []),
     );
     lista.append(li);
   }
@@ -215,6 +279,7 @@ async function mostrarDetalle(id) {
     elemento("p", d.codigo, "ayuda"),
     elemento("p", `${soles(d.monto)} · ${cantidad}`, "monto"),
     fichas(d.montoPorAnio, soles),
+    ...(alertas ? [elemento("p", plural(alertas, "alerta estadística", "alertas estadísticas"), "alerta")] : []),
     elemento("small", "Suma todos los años, sin los filtros de la pantalla. Debajo de cada nombre: procesos ganados por año."),
     lista,
   );
@@ -233,10 +298,11 @@ function elegir(id) {
   mostrarDetalle(id).catch((e) => $("panel").replaceChildren(elemento("p", `No se pudo cargar el detalle. ${e.message}`)));
 }
 
-// Quita el resaltado de todos los años.
+// Quita el resaltado de todos los años y vuelve a mostrar las alertas.
 function limpiarSeleccion() {
   elegido = null;
   for (const { cy } of graficos) cy.elements().removeClass("apagado activo");
+  mostrarAlertas();
 }
 
 // Acerca o aleja un grafo desde el centro de su sección.
