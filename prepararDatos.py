@@ -8,7 +8,7 @@ ANIOS = [2023, 2024, 2025, 2026]
 
 COLUMNAS = [
     "CODIGOENTIDAD", "ENTIDAD", "TIPOENTIDAD", "ENTIDAD_DEPARTAMENTO",
-    "CODIGOCONVOCATORIA", "MONTO_ADJUDICADO_ITEM_SOLES", "MONEDA",
+    "CODIGOCONVOCATORIA", "N_ITEM", "MONTO_ADJUDICADO_ITEM_SOLES", "MONEDA",
     "RUC PROVEEDOR", "PROVEEDOR", "TIPO_PROVEEDOR",
 ]
 
@@ -23,7 +23,13 @@ def leerAdjudicaciones(anio):
         & df["MONEDA"].isin(["Soles", "Nuevos Soles"])
     ].reset_index(drop=True)
     df["monto"] = pd.to_numeric(df["MONTO_ADJUDICADO_ITEM_SOLES"])
-    return df
+    return quitarRepetidas(df)
+
+
+def quitarRepetidas(df):
+    """Si un mismo ganador se repite en un ítem, deja solo la fila de menor monto."""
+    llave = ["CODIGOCONVOCATORIA", "N_ITEM", "RUC PROVEEDOR"]
+    return df.sort_values("monto").drop_duplicates(llave).sort_index().reset_index(drop=True)
 
 
 def leerConsorcios(anio):
